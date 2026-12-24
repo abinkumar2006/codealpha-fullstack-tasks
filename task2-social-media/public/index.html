@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ConnectHub - Social Media | CodeAlpha Task 2</title>
+<style>
+  *{box-sizing:border-box;font-family:Arial,sans-serif} body{margin:0;background:#eef2ff;color:#222}
+  header{background:#7c3aed;color:#fff;padding:16px 24px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px}
+  header h1{margin:0;font-size:22px} button{background:#7c3aed;color:#fff;border:0;padding:8px 14px;border-radius:8px;cursor:pointer}
+  button:hover{background:#6d28d9} .ghost{background:#fff;color:#7c3aed} .light{background:#ede9fe;color:#5b21b6}
+  main{max-width:760px;margin:24px auto;padding:0 16px}
+  .card{background:#fff;border-radius:12px;padding:20px;box-shadow:0 2px 10px rgba(0,0,0,.06);margin-bottom:18px}
+  input,textarea{width:100%;padding:10px;margin:6px 0 12px;border:1px solid #ccc;border-radius:8px}
+  .row{display:flex;gap:10px;flex-wrap:wrap} .row>*{flex:1} .hidden{display:none}
+  .msg{color:#b91c1c;min-height:20px} .meta{color:#666;font-size:13px}
+  .comment{background:#f5f3ff;border-radius:8px;padding:8px 12px;margin:6px 0}
+</style>
+</head>
+<body>
+<header><h1>🌐 ConnectHub</h1><div id="userBox"></div></header>
+<main>
+  <section id="authBox" class="card">
+    <h2>Login / Register</h2>
+    <input id="name" placeholder="Name (only for register)">
+    <input id="email" type="email" placeholder="Email">
+    <input id="password" type="password" placeholder="Password">
+    <div class="row"><button onclick="login()">Login</button><button class="ghost" onclick="register()">Register</button></div>
+    <p class="msg" id="authMsg"></p>
+  </section>
+
+  <section id="appBox" class="hidden">
+    <div class="card">
+      <h2>My Profile</h2>
+      <p id="profileInfo"></p>
+      <input id="bio" placeholder="Write your bio...">
+      <button onclick="saveBio()">Save Bio</button>
+    </div>
+
+    <div class="card">
+      <h2>Create Post</h2>
+      <textarea id="postContent" rows="3" placeholder="What's on your mind?"></textarea>
+      <button onclick="createPost()">Post</button>
+    </div>
+
+    <div class="card">
+      <h2>People to Follow</h2>
+      <div id="people"></div>
+    </div>
+
+    <h2>Feed</h2>
+    <div id="feed"></div>
+  </section>
+</main>
+<script>
+let token = localStorage.getItem('token') || '';
+let user = JSON.parse(localStorage.getItem('user') || 'null');
+
+async function api(url, method = 'GET', body) {
+  const res = await fetch(url, { method, headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token }, body: body ? JSON.stringify(body) : undefined });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || 'Something went wrong');
+  return data;
+}
+function showApp() {
+  document.getElementById('authBox').classList.toggle('hidden', !!token);
+  document.getElementById('appBox').classList.toggle('hidden', !token);
+  document.getElementById('userBox').innerHTML = token ? `Hi, ${user.name} <button class="ghost" onclick="logout()">Logout</button>` : '';
+  if (token) { loadProfile(); loadPeople(); loadFeed(); }
+}
+async function register() {
+  try { saveLogin(await api('/api/register', 'POST', { name: v('name'), email: v('email'), password: v('password') })); }
+  catch (e) { document.getElementById('authMsg').textContent = e.message; }
+}
+async function login() {
+  try { saveLogin(await api('/api/login', 'POST', { email: v('email'), password: v('password') })); }
+  catch (e) { document.getElementById('authMsg').textContent = e.message; }
+}
+function saveLogin(data) { token = data.token; user = data.user; localStorage.setItem('token', token); localStorage.setItem('user', JSON.stringify(user)); showApp(); }
+function logout() { token = ''; user = null; localStorage.clear(); showApp(); }
+const v = id => document.getElementById(id).value;
+
+async function loadProfile() {
+  user = await api('/api/me');
+  document.getElementById('profileInfo').innerHTML =
+    `<b>${user.name}</b> (${user.email})<br>${user.bio || 'No bio yet'}<br>
+     <span class="meta">Following: ${user.following.length} • Followers: ${user.followersCount}</span>`;
+  document.getElementById('bio').value = user.bio || '';
+}
+async function saveBio() { await api('/api/me', 'PUT', { bio: v('bio') }); loadProfile(); }
+
+async function loadPeople() {
+  const people = await api('/api/users');
+  document.getElementById('people').innerHTML = people.length
+    ? people.map(p => `<p><b>${p.name}</b> — ${p.bio || ''} <span class="meta">(${p.followersCount} followers)</span>
+        <button class="light" onclick="follow(${p.id})">${user.following.includes(p.id) ? 'Unfollow' : 'Follow'}</button></p>`).join('')
+    : '<p>No other users yet. Register a second account to test follow.</p>';
+}
+async function follow(id) { user = await api(`/api/users/${id}/follow`, 'POST'); loadProfile(); loadPeople(); }
+
+async function createPost() {
+  await api('/api/posts', 'POST', { content: v('postContent') });
+  document.getElementById('postContent').value = '';
+  loadFeed();
+}
+async function loadFeed() {
+  const posts = await api('/api/posts');
+  document.getElementById('feed').innerHTML = posts.length ? posts.map(p => `
+    <div class="card">
+      <b>${p.author.name}</b> <span class="meta">${new Date(p.createdAt).toLocaleString()}</span>
+      <p>${p.content}</p>
+      <button class="light" onclick="like(${p.id})">${p.likedByMe ? '❤️' : '🤍'} ${p.likesCount} Likes</button>
+      ${p.author.id === user.id ? `<button class="light" onclick="deletePost(${p.id})">🗑️ Delete</button>` : ''}
+      <div>${p.comments.map(c => `<div class="comment"><b>${c.author}:</b> ${c.text}</div>`).join('')}</div>
+      <div class="row" style="margin-top:10px">
+        <input id="comment-${p.id}" placeholder="Write a comment...">
+        <button onclick="comment(${p.id})" style="flex:0 0 110px">Comment</button>
+      </div>
+    </div>`).join('') : '<p>No posts yet. Create the first post!</p>';
+}
+async function like(id) { await api(`/api/posts/${id}/like`, 'POST'); loadFeed(); }
+async function deletePost(id) { await api('/api/posts/' + id, 'DELETE'); loadFeed(); }
+async function comment(id) {
+  await api(`/api/posts/${id}/comments`, 'POST', { text: v('comment-' + id) });
+  loadFeed();
+}
+showApp();
+</script>
+</body>
+</html>
