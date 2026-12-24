@@ -1,0 +1,1 @@
+{"dependencies":{"express":"^4.19.2"},"description":"CodeAlpha Full Stack Task 2 - Social Media Platform by ABIN KUMAR M (CA/DF1/461246)","main":"server.js","name":"codealpha-task2-social-media","scripts":{"start":"node server.js"},"version":"1.0.0"}
