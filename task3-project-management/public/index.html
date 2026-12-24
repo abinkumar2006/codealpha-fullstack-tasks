@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TaskBoard - Project Management | CodeAlpha Task 3</title>
+<style>
+  *{box-sizing:border-box;font-family:Arial,sans-serif} body{margin:0;background:#ecfdf5;color:#222}
+  header{background:#059669;color:#fff;padding:16px 24px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px}
+  header h1{margin:0;font-size:22px} button{background:#059669;color:#fff;border:0;padding:8px 14px;border-radius:8px;cursor:pointer}
+  button:hover{background:#047857} .ghost{background:#fff;color:#059669} .light{background:#d1fae5;color:#065f46}
+  main{max-width:1000px;margin:24px auto;padding:0 16px}
+  .card{background:#fff;border-radius:12px;padding:20px;box-shadow:0 2px 10px rgba(0,0,0,.06);margin-bottom:18px}
+  input,select,textarea{width:100%;padding:10px;margin:6px 0 12px;border:1px solid #ccc;border-radius:8px}
+  .row{display:flex;gap:10px;flex-wrap:wrap} .row>*{flex:1} .hidden{display:none}
+  .msg{color:#b91c1c;min-height:20px} .meta{color:#666;font-size:13px}
+  .board{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:16px}
+  .col{background:#f0fdf4;border-radius:12px;padding:14px;min-height:120px}
+  .task{background:#fff;border-radius:10px;padding:12px;margin-bottom:10px;box-shadow:0 1px 6px rgba(0,0,0,.08)}
+  .badge{display:inline-block;padding:2px 8px;border-radius:20px;font-size:12px;background:#fef3c7}
+  .stats{display:flex;gap:12px;flex-wrap:wrap} .stat{flex:1;background:#fff;border-radius:12px;padding:16px;text-align:center;box-shadow:0 2px 10px rgba(0,0,0,.06)}
+  .stat b{font-size:26px;color:#059669}
+</style>
+</head>
+<body>
+<header><h1>📋 TaskBoard</h1><div id="userBox"></div></header>
+<main>
+  <section id="authBox" class="card">
+    <h2>Login / Register</h2>
+    <input id="name" placeholder="Name (only for register)">
+    <input id="email" type="email" placeholder="Email">
+    <input id="password" type="password" placeholder="Password">
+    <div class="row"><button onclick="login()">Login</button><button class="ghost" onclick="register()">Register</button></div>
+    <p class="msg" id="authMsg"></p>
+  </section>
+
+  <section id="appBox" class="hidden">
+    <div class="stats" id="stats"></div>
+
+    <div class="card" style="margin-top:18px">
+      <h2>Create Project</h2>
+      <input id="projectName" placeholder="Project name">
+      <textarea id="projectDesc" placeholder="Project description"></textarea>
+      <button onclick="createProject()">Create Project</button>
+    </div>
+
+    <div class="card">
+      <h2>My Projects</h2>
+      <div id="projects"></div>
+    </div>
+
+    <div id="boardBox" class="hidden">
+      <div class="card">
+        <h2 id="boardTitle"></h2>
+        <div class="row">
+          <input id="taskTitle" placeholder="Task title">
+          <input id="taskAssignee" placeholder="Assignee name">
+        </div>
+        <div class="row">
+          <select id="taskPriority"><option>Low</option><option selected>Medium</option><option>High</option></select>
+          <input id="taskDue" type="date">
+        </div>
+        <button onclick="createTask()">Add Task</button>
+      </div>
+      <div class="board">
+        <div class="col"><h3>📌 To Do</h3><div id="col-todo"></div></div>
+        <div class="col"><h3>🔄 In Progress</h3><div id="col-progress"></div></div>
+        <div class="col"><h3>✅ Done</h3><div id="col-done"></div></div>
+      </div>
+    </div>
+  </section>
+</main>
+<script>
+let token = localStorage.getItem('token') || '';
+let user = JSON.parse(localStorage.getItem('user') || 'null');
+let currentProject = null;
+
+async function api(url, method = 'GET', body) {
+  const res = await fetch(url, { method, headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token }, body: body ? JSON.stringify(body) : undefined });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || 'Something went wrong');
+  return data;
+}
+function showApp() {
+  document.getElementById('authBox').classList.toggle('hidden', !!token);
+  document.getElementById('appBox').classList.toggle('hidden', !token);
+  document.getElementById('userBox').innerHTML = token ? `Hi, ${user.name} <button class="ghost" onclick="logout()">Logout</button>` : '';
+  if (token) { loadStats(); loadProjects(); }
+}
+async function register() {
+  try { saveLogin(await api('/api/register', 'POST', { name: v('name'), email: v('email'), password: v('password') })); }
+  catch (e) { document.getElementById('authMsg').textContent = e.message; }
+}
+async function login() {
+  try { saveLogin(await api('/api/login', 'POST', { email: v('email'), password: v('password') })); }
+  catch (e) { document.getElementById('authMsg').textContent = e.message; }
+}
+function saveLogin(data) { token = data.token; user = data.user; localStorage.setItem('token', token); localStorage.setItem('user', JSON.stringify(user)); showApp(); }
+function logout() { token = ''; user = null; localStorage.clear(); showApp(); }
+const v = id => document.getElementById(id).value;
+
+async function loadStats() {
+  const s = await api('/api/stats');
+  document.getElementById('stats').innerHTML = `
+    <div class="stat"><b>${s.projects}</b><br>Projects</div>
+    <div class="stat"><b>${s.totalTasks}</b><br>Total Tasks</div>
+    <div class="stat"><b>${s.todo}</b><br>To Do</div>
+    <div class="stat"><b>${s.inProgress}</b><br>In Progress</div>
+    <div class="stat"><b>${s.done}</b><br>Done</div>`;
+}
+async function createProject() {
+  await api('/api/projects', 'POST', { name: v('projectName'), description: v('projectDesc') });
+  document.getElementById('projectName').value = ''; document.getElementById('projectDesc').value = '';
+  loadStats(); loadProjects();
+}
+async function loadProjects() {
+  const projects = await api('/api/projects');
+  document.getElementById('projects').innerHTML = projects.length
+    ? projects.map(p => `<p><b>${p.name}</b> — ${p.description || ''}
+        <span class="meta">(${p.doneCount}/${p.taskCount} tasks done)</span>
+        <button class="light" onclick="openProject(${p.id}, '${p.name.replace(/'/g, '')}')">Open Board</button>
+        <button class="light" onclick="deleteProject(${p.id})">🗑️ Delete</button></p>`).join('')
+    : '<p>No projects yet. Create your first project above.</p>';
+}
+async function deleteProject(id) { await api('/api/projects/' + id, 'DELETE'); document.getElementById('boardBox').classList.add('hidden'); loadStats(); loadProjects(); }
+
+async function openProject(id, name) {
+  currentProject = id;
+  document.getElementById('boardTitle').textContent = 'Board: ' + name;
+  document.getElementById('boardBox').classList.remove('hidden');
+  loadTasks();
+}
+async function createTask() {
+  await api(`/api/projects/${currentProject}/tasks`, 'POST', {
+    title: v('taskTitle'), assignee: v('taskAssignee'),
+    priority: v('taskPriority'), dueDate: v('taskDue')
+  });
+  document.getElementById('taskTitle').value = '';
+  loadTasks(); loadStats(); loadProjects();
+}
+function taskCard(t) {
+  const next = t.status === 'To Do' ? 'In Progress' : t.status === 'In Progress' ? 'Done' : null;
+  return `<div class="task">
+    <b>${t.title}</b> <span class="badge">${t.priority}</span>
+    <div class="meta">${t.assignee ? '👤 ' + t.assignee : ''} ${t.dueDate ? '• 📅 ' + t.dueDate : ''}</div>
+    <div style="margin-top:8px">
+      ${next ? `<button class="light" onclick="moveTask(${t.id}, '${next}')">Move to ${next} →</button>` : ''}
+      <button class="light" onclick="deleteTask(${t.id})">🗑️</button>
+    </div>
+  </div>`;
+}
+async function loadTasks() {
+  const tasks = await api(`/api/projects/${currentProject}/tasks`);
+  document.getElementById('col-todo').innerHTML = tasks.filter(t => t.status === 'To Do').map(taskCard).join('') || '<p class="meta">No tasks</p>';
+  document.getElementById('col-progress').innerHTML = tasks.filter(t => t.status === 'In Progress').map(taskCard).join('') || '<p class="meta">No tasks</p>';
+  document.getElementById('col-done').innerHTML = tasks.filter(t => t.status === 'Done').map(taskCard).join('') || '<p class="meta">No tasks</p>';
+}
+async function moveTask(id, status) { await api('/api/tasks/' + id, 'PUT', { status }); loadTasks(); loadStats(); loadProjects(); }
+async function deleteTask(id) { await api('/api/tasks/' + id, 'DELETE'); loadTasks(); loadStats(); loadProjects(); }
+showApp();
+</script>
+</body>
+</html>
