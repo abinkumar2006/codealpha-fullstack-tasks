@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ShopEasy - E-commerce Store | CodeAlpha Task 1</title>
+<style>
+  *{box-sizing:border-box;font-family:Arial,sans-serif} body{margin:0;background:#f4f6fb;color:#222}
+  header{background:#4f46e5;color:#fff;padding:16px 24px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px}
+  header h1{margin:0;font-size:22px} button{background:#4f46e5;color:#fff;border:0;padding:9px 16px;border-radius:8px;cursor:pointer}
+  button:hover{background:#4338ca} .ghost{background:#fff;color:#4f46e5}
+  main{max-width:1000px;margin:24px auto;padding:0 16px}
+  .card{background:#fff;border-radius:12px;padding:20px;box-shadow:0 2px 10px rgba(0,0,0,.06);margin-bottom:20px}
+  input,select,textarea{width:100%;padding:10px;margin:6px 0 12px;border:1px solid #ccc;border-radius:8px}
+  .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:16px}
+  .product{background:#fff;border-radius:12px;padding:18px;text-align:center;box-shadow:0 2px 10px rgba(0,0,0,.06)}
+  .emoji{font-size:52px} .price{color:#16a34a;font-weight:bold;font-size:18px}
+  .row{display:flex;gap:10px;flex-wrap:wrap} .row>*{flex:1} .hidden{display:none}
+  .msg{color:#b91c1c;min-height:20px} .ok{color:#16a34a}
+</style>
+</head>
+<body>
+<header>
+  <h1>🛒 ShopEasy</h1>
+  <div id="userBox"></div>
+</header>
+<main>
+  <!-- Login / Register -->
+  <section id="authBox" class="card">
+    <h2>Login / Register</h2>
+    <input id="name" placeholder="Name (only for register)">
+    <input id="email" type="email" placeholder="Email">
+    <input id="password" type="password" placeholder="Password">
+    <div class="row"><button onclick="login()">Login</button><button class="ghost" onclick="register()">Register</button></div>
+    <p class="msg" id="authMsg"></p>
+  </section>
+
+  <!-- Shop -->
+  <section id="shopBox" class="hidden">
+    <div class="card">
+      <div class="row">
+        <input id="search" placeholder="Search products..." oninput="loadProducts()">
+        <select id="category" onchange="loadProducts()">
+          <option>All</option><option>Electronics</option><option>Fashion</option><option>Books</option><option>Accessories</option>
+        </select>
+      </div>
+    </div>
+    <div class="grid" id="products"></div>
+
+    <div class="card" style="margin-top:20px">
+      <h2>🛍️ My Cart</h2>
+      <div id="cart"></div>
+      <textarea id="address" placeholder="Delivery address"></textarea>
+      <button onclick="placeOrder()">Place Order</button>
+      <p class="msg ok" id="orderMsg"></p>
+    </div>
+
+    <div class="card">
+      <h2>📦 My Orders</h2>
+      <div id="orders"></div>
+    </div>
+  </section>
+</main>
+<script>
+let token = localStorage.getItem('token') || '';
+let user = JSON.parse(localStorage.getItem('user') || 'null');
+
+async function api(url, method = 'GET', body) {
+  const res = await fetch(url, { method, headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token }, body: body ? JSON.stringify(body) : undefined });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || 'Something went wrong');
+  return data;
+}
+function showApp() {
+  document.getElementById('authBox').classList.toggle('hidden', !!token);
+  document.getElementById('shopBox').classList.toggle('hidden', !token);
+  document.getElementById('userBox').innerHTML = token
+    ? `Hi, ${user.name} <button class="ghost" onclick="logout()">Logout</button>` : '';
+  if (token) { loadProducts(); loadCart(); loadOrders(); }
+}
+async function register() {
+  try {
+    const data = await api('/api/register', 'POST', { name: nameEl(), email: emailEl(), password: passEl() });
+    saveLogin(data);
+  } catch (e) { authMsg(e.message); }
+}
+async function login() {
+  try {
+    const data = await api('/api/login', 'POST', { email: emailEl(), password: passEl() });
+    saveLogin(data);
+  } catch (e) { authMsg(e.message); }
+}
+function saveLogin(data) { token = data.token; user = data.user; localStorage.setItem('token', token); localStorage.setItem('user', JSON.stringify(user)); showApp(); }
+function logout() { token = ''; user = null; localStorage.clear(); showApp(); }
+const nameEl = () => document.getElementById('name').value;
+const emailEl = () => document.getElementById('email').value;
+const passEl = () => document.getElementById('password').value;
+const authMsg = m => document.getElementById('authMsg').textContent = m;
+
+async function loadProducts() {
+  const search = document.getElementById('search').value;
+  const category = document.getElementById('category').value;
+  const products = await api(`/api/products?search=${encodeURIComponent(search)}&category=${category}`);
+  document.getElementById('products').innerHTML = products.map(p => `
+    <div class="product">
+      <div class="emoji">${p.emoji}</div>
+      <h3>${p.name}</h3><p>${p.description}</p>
+      <p>${p.category} • Stock: ${p.stock}</p>
+      <p class="price">₹${p.price}</p>
+      <button onclick="addToCart(${p.id})" ${p.stock === 0 ? 'disabled' : ''}>Add to Cart</button>
+    </div>`).join('') || '<p>No products found.</p>';
+}
+async function addToCart(id) { await api('/api/cart', 'POST', { productId: id, qty: 1 }); loadCart(); }
+async function removeFromCart(id) { await api('/api/cart/' + id, 'DELETE'); loadCart(); }
+async function loadCart() {
+  const cart = await api('/api/cart');
+  document.getElementById('cart').innerHTML = cart.items.length
+    ? cart.items.map(i => `<p>${i.emoji} ${i.name} × ${i.qty} = ₹${i.subtotal} <button onclick="removeFromCart(${i.productId})">Remove</button></p>`).join('')
+      + `<h3>Total: ₹${cart.total}</h3>`
+    : '<p>Cart is empty.</p>';
+}
+async function placeOrder() {
+  try {
+    const order = await api('/api/orders', 'POST', { address: document.getElementById('address').value });
+    document.getElementById('orderMsg').textContent = `✅ Order placed! Order ID: ${order.id}, Total: ₹${order.total}`;
+    loadCart(); loadOrders(); loadProducts();
+  } catch (e) { document.getElementById('orderMsg').textContent = e.message; }
+}
+async function loadOrders() {
+  const orders = await api('/api/orders');
+  document.getElementById('orders').innerHTML = orders.length
+    ? orders.map(o => `<p><b>${o.id}</b> — ₹${o.total} — ${o.status} — ${new Date(o.createdAt).toLocaleString()}<br>${o.items.map(i => i.name + ' × ' + i.qty).join(', ')}</p>`).join('')
+    : '<p>No orders yet.</p>';
+}
+showApp();
+</script>
+</body>
+</html>
