@@ -1,0 +1,1 @@
+{"dependencies":{"express":"^4.19.2"},"description":"CodeAlpha Full Stack Task 3 - Project Management Tool by ABIN KUMAR M (CA/DF1/461246)","main":"server.js","name":"codealpha-task3-project-management","scripts":{"start":"node server.js"},"version":"1.0.0"}
